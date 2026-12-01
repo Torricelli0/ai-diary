@@ -3,8 +3,12 @@
 # 优先级：claude > codex > 环境变量 API Key。
 set -u
 
-if command -v claude >/dev/null 2>&1; then
-  echo "claude -p --model haiku"
+# 优先 PATH 里的，其次常见绝对路径（launchd 的 PATH 很窄，可能找不到 nvm 里的 CLI）
+CLAUDE_BIN="$(command -v claude 2>/dev/null || true)"
+[ -z "$CLAUDE_BIN" ] && [ -x "/usr/local/bin/claude" ] && CLAUDE_BIN="/usr/local/bin/claude"
+[ -z "$CLAUDE_BIN" ] && [ -x "$HOME/.nvm/versions/node/v22.23.3/bin/claude" ] && CLAUDE_BIN="$HOME/.nvm/versions/node/v22.23.3/bin/claude"
+if [ -n "$CLAUDE_BIN" ]; then
+  echo "$CLAUDE_BIN -p --model haiku"
   exit 0
 fi
 if command -v codex >/dev/null 2>&1; then
