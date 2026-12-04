@@ -7,8 +7,13 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$(command -v python3 || echo /usr/bin/python3)"
 VAULT="${AI_DIARY_DIR:-$HOME/Documents/Obsidian Vault/个人/日记}"
-TODAY=$(date "+%m.%d")
-FULL=$(date "+%Y-%m-%d")
+# 支持 AI_DIARY_DATE=2026-12-02 指定日期（不设则用今天）
+if [ -n "${AI_DIARY_DATE:-}" ]; then
+  FULL="$AI_DIARY_DATE"
+else
+  FULL=$(date "+%Y-%m-%d")
+fi
+TODAY=$(date -j -f "%Y-%m-%d" "$FULL" "+%m.%d" 2>/dev/null || echo "$FULL")
 DIARY="$VAULT/${TODAY}.md"
 LOG="$HOME/.ai-diary.log"
 mkdir -p "$VAULT"
@@ -46,14 +51,16 @@ if [ -z "$AI_CMD" ]; then
   rm -f "$TMP"; exit 1
 fi
 
-PROMPT=$(cat <<EOF
+PROMPT=$(cat <<'EOF'
 你是我的日志整理助手。根据"当天证据"，写一段 Obsidian 日记总结，追加到日记末尾。
 
 【最重要：可读性与详略】
 - 这是给人读的日记，不是数据 dumps。宁可少写，不要堆砌。
 - 详略得当：重要决策/成果写清楚（2-4句）；琐碎提问、重复操作合并成一句带过，甚至不写。
 - 时间戳只在关键节点保留（如"15:18 收到工单回复"），不要每句都带时间。
-- 每段 2-4 行，段与段之间空一行。不要把证据里的句子原样抄进来，要归纳。
+- 每段 2-4 行，段与段之间空一行；**列表项之间也空一行**（"- xxx 空行 - yyy"），不要挤成一团。
+- 重点内容用 **加粗**；关键结论用 引用块（> 开头）；"今日一句话"整句用 引用块（> 开头）突出。
+- 每条列表先用 **短标题** 开头（如 **日记同步**：...），再写内容，方便扫读。
 
 【结构】
 ## 今日一句话
@@ -80,14 +87,20 @@ PROMPT=$(cat <<EOF
 ## 下一步
 从未完成事项里推断 1-3 条，没有就省略本节。
 
+## 详细附录（可选阅读）
+把前面因"详略得当"被压缩掉的细节放这里：具体时间点、关键对话原文片段、技术细节、commit 列表等。
+用 `<details><summary>展开查看</summary>` 包裹Markdown内容 `</details>`，默认折叠，想看再看。
+没有多余细节就省略本节。
+
 【硬约束】
 - 中文；关键时间点不编造；证据少就简短，不硬凑；没发生的不写。
 - 只输出 Markdown 正文，不要解释。
 
 当天证据：
-$(cat "$TMP")
 EOF
 )
+# 单引号 heredoc 不展开变量，证据内容在外面拼接
+PROMPT="${PROMPT}$(cat "$TMP")"
 
 if [ "$AI_CMD" = "api-key" ]; then
   echo "[$(date '+%H:%M:%S')] 检测到 API Key 但本脚本未内置直连，请配置 claude/codex CLI" >> "$LOG"
@@ -97,14 +110,21 @@ fi
 SUMMARY=$(printf '%s' "$PROMPT" | $AI_CMD 2>/dev/null)
 
 if [ -n "$SUMMARY" ]; then
-  {
-    echo ""
-    echo "---"
-    echo ""
-    echo "## 自动总结（$(date '+%H:%M') ai-diary 生成）"
-    echo ""
-    echo "$SUMMARY"
-  } >> "$DIARY"
+  # 先移除旧的"## 自动总结"段（保留用户手动内容），再追加新版
+  python3 - "$DIARY" "$SUMMARY" "$(date '+%H:%M')" <<'PYEOF'
+import sys
+path, summary, hhmm = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    s = open(path, encoding="utf-8").read()
+except FileNotFoundError:
+    s = ""
+marker = "## 自动总结（"
+pos = s.find(marker)
+if pos >= 0:
+    s = s[:pos].rstrip()
+block = "\n\n---\n\n## 自动总结（%s ai-diary 生成）\n\n%s\n" % (hhmm, summary)
+open(path, "w", encoding="utf-8").write(s + block)
+PYEOF
   echo "[$(date '+%H:%M:%S')] 已写入 $DIARY" >> "$LOG"
   # 自动同步到 Obsidian 目录（写入 Documents 在 launchd 下可行，实测）
   OBSIDIAN_DIR="$HOME/Documents/Obsidian Vault/个人/日记"
