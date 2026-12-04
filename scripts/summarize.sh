@@ -89,6 +89,13 @@ if [ -n "$SUMMARY" ]; then
     echo "$SUMMARY"
   } >> "$DIARY"
   echo "[$(date '+%H:%M:%S')] 已写入 $DIARY" >> "$LOG"
+  # 自动同步到 Obsidian 目录（写入 Documents 在 launchd 下可行，实测）
+  OBSIDIAN_DIR="$HOME/Documents/Obsidian Vault/个人/日记"
+  if [ -d "$OBSIDIAN_DIR" ]; then
+    cp "$DIARY" "$OBSIDIAN_DIR/$(basename "$DIARY")" 2>/dev/null && \
+      echo "[$(date '+%H:%M:%S')] 已同步到 Obsidian" >> "$LOG" || \
+      echo "[$(date '+%H:%M:%S')] 同步 Obsidian 失败" >> "$LOG"
+  fi
 else
   echo "[$(date '+%H:%M:%S')] AI 总结为空，未写入" >> "$LOG"
 fi
