@@ -109,6 +109,14 @@ fi
 
 SUMMARY=$(printf '%s' "$PROMPT" | $AI_CMD 2>/dev/null)
 
+# 防误写：网关/上游报错时 CLI 会把错误文本打到 stdout。
+# 原样写入会污染日记，且因带"## 自动总结"标记触发防重复、永久卡死。
+# 命中错误特征时视为失败，不写入，等下次重跑。
+if printf '%s' "$SUMMARY" | grep -qE 'API Error|ECONNRESET|ECONNREFUSED|ETIMEDOUT|502 Bad Gateway|socket connection was closed|inference gateway'; then
+  echo "[$(date '+%H:%M:%S')] AI 返回的是网关错误文本，未写入（等下次重跑）" >> "$LOG"
+  rm -f "$TMP"; exit 1
+fi
+
 if [ -n "$SUMMARY" ]; then
   # 先移除旧的"## 自动总结"段（保留用户手动内容），再追加新版
   python3 - "$DIARY" "$SUMMARY" "$(date '+%H:%M')" <<'PYEOF'
